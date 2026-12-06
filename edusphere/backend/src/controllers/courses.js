@@ -1,33 +1,278 @@
-import {Course,Enrollment,User,Resource,Assignment,Submission,Quiz,QuizAttempt,Planner,Notification,Announcement,Forum,Review,Certificate} from '../models/index.js';
-export async function listCourses(req,res){const {q,category,level}=req.query;const filter={status:'Published'};if(q)filter.$or=[{title:new RegExp(q,'i')},{description:new RegExp(q,'i')},{tags:new RegExp(q,'i')}];if(category&&category!=='All')filter.category=category;if(level&&level!=='All')filter.level=level;res.json(await Course.find(filter).sort({createdAt:-1}));}
-export async function adminCourses(req,res){res.json(await Course.find().sort({createdAt:-1}));}
-export async function createCourse(req,res){res.status(201).json(await Course.create({...req.body,createdBy:req.user._id}));}
-export async function updateCourse(req,res){const c=await Course.findByIdAndUpdate(req.params.id,req.body,{new:true,runValidators:true});if(!c)return res.status(404).json({message:'Course not found'});res.json(c);}
-export async function deleteCourse(req,res){await Course.findByIdAndDelete(req.params.id);res.json({message:'Course deleted'});}
-export async function enroll(req,res){const course=await Course.findById(req.params.id);if(!course)return res.status(404).json({message:'Course not found'});try{const e=await Enrollment.create({student:req.user._id,course:course._id});res.status(201).json(e);}catch{res.status(409).json({message:'Already enrolled'});}}
-export async function myCourses(req,res){res.json(await Enrollment.find({student:req.user._id}).populate('course'));}
-export async function markLesson(req,res){const e=await Enrollment.findOne({student:req.user._id,course:req.params.courseId});if(!e)return res.status(404).json({message:'Enrollment not found'});if(!e.completedLessons.some(x=>x.toString()===req.body.lessonId))e.completedLessons.push(req.body.lessonId);const course=await Course.findById(req.params.courseId);e.progress=course.lessons.length?Math.round(e.completedLessons.length/course.lessons.length*100):0;if(e.progress>=100)e.completedAt=new Date();await e.save();await User.findByIdAndUpdate(req.user._id,{$inc:{xp:25}});res.json(e);}
-export async function resources(req,res){const filter=req.query.course?{course:req.query.course}:{};res.json(await Resource.find(filter).populate('course','title').sort({createdAt:-1}));}
-export async function createResource(req,res){res.status(201).json(await Resource.create({...req.body,uploadedBy:req.user._id}));}
-export async function assignments(req,res){res.json(await Assignment.find(req.query.course?{course:req.query.course}:{}).populate('course','title').sort({dueDate:1}));}
-export async function createAssignment(req,res){res.status(201).json(await Assignment.create({...req.body,createdBy:req.user._id}));}
-export async function submitAssignment(req,res){const a=await Assignment.findById(req.params.id);if(!a)return res.status(404).json({message:'Assignment not found'});const late=a.dueDate&&new Date()>a.dueDate;const s=await Submission.create({assignment:a._id,student:req.user._id,...req.body,status:late?'Late':'Submitted'});res.status(201).json(s);}
-export async function submissions(req,res){res.json(await Submission.find(req.query.assignment?{assignment:req.query.assignment}:{}).populate('student','name email').populate('assignment','title totalMarks').sort({submittedAt:-1}));}
-export async function grade(req,res){const s=await Submission.findByIdAndUpdate(req.params.id,{marks:req.body.marks,feedback:req.body.feedback,status:'Graded'},{new:true});if(!s)return res.status(404).json({message:'Submission not found'});await Notification.create({user:s.student,title:'Assignment graded',message:`Your submission received ${req.body.marks} marks.`,type:'grade'});res.json(s);}
-export async function createQuiz(req,res){res.status(201).json(await Quiz.create({...req.body,createdBy:req.user._id}));}
-export async function quizzes(req,res){const q=await Quiz.find(req.query.course?{course:req.query.course}:{});res.json(q.map(x=>({id:x._id,course:x.course,title:x.title,questions:x.questions.map(({question,options,explanation})=>({question,options,explanation})),questionCount:x.questions.length})))}
-export async function attemptQuiz(req,res){const q=await Quiz.findById(req.params.id);if(!q)return res.status(404).json({message:'Quiz not found'});const answers=req.body.answers||[];const score=answers.reduce((n,a,i)=>n+(a===q.questions[i]?.correctIndex?1:0),0);const xp=score*10;const attempt=await QuizAttempt.create({quiz:q._id,student:req.user._id,score,total:q.questions.length,answers,xpEarned:xp});await User.findByIdAndUpdate(req.user._id,{$inc:{xp}});res.json({score,total:q.questions.length,percentage:Math.round(score/q.questions.length*100),xpEarned:xp,attempt});}
-export async function analytics(req,res){const [enrollments,submissions,attempts,studentCount,courseCount]=await Promise.all([Enrollment.find({student:req.user._id}).populate('course','title lessons'),Submission.find({student:req.user._id}).populate('assignment','title totalMarks'),QuizAttempt.find({student:req.user._id}),User.countDocuments({role:'student'}),Course.countDocuments()]);const completed=enrollments.filter(e=>e.progress>=100).length;const average=enrollments.length?Math.round(enrollments.reduce((s,e)=>s+e.progress,0)/enrollments.length):0;res.json({enrollments,submissions,attempts,completed,averageProgress:average,studentCount,courseCount,quizAverage:attempts.length?Math.round(attempts.reduce((s,a)=>s+(a.total? a.score/a.total:0),0)/attempts.length*100):0,xp:req.user.xp});}
-export async function planner(req,res){if(req.method==='GET')return res.json(await Planner.find({student:req.user._id}).sort({date:1}));if(req.method==='POST')return res.status(201).json(await Planner.create({...req.body,student:req.user._id}));}
-export async function updatePlanner(req,res){const p=await Planner.findOneAndUpdate({_id:req.params.id,student:req.user._id},req.body,{new:true});res.json(p);}
-export async function notifications(req,res){res.json(await Notification.find({user:req.user._id}).sort({createdAt:-1}));}
-export async function readNotification(req,res){res.json(await Notification.findOneAndUpdate({_id:req.params.id,user:req.user._id},{read:true},{new:true}));}
-export async function announcements(req,res){res.json(await Announcement.find().populate('createdBy','name').sort({createdAt:-1}));}
-export async function createAnnouncement(req,res){res.status(201).json(await Announcement.create({...req.body,createdBy:req.user._id}));}
-export async function forum(req,res){res.json(await Forum.find(req.query.course?{course:req.query.course}:{}).populate('author','name').populate('replies.author','name').sort({createdAt:-1}));}
-export async function createPost(req,res){res.status(201).json(await Forum.create({...req.body,author:req.user._id}));}
-export async function replyPost(req,res){const post=await Forum.findById(req.params.id);if(!post)return res.status(404).json({message:'Post not found'});post.replies.push({author:req.user._id,body:req.body.body});await post.save();res.json(await post.populate('replies.author','name'));}
-export async function reviews(req,res){res.json(await Review.find(req.query.course?{course:req.query.course}:{}).populate('student','name').sort({createdAt:-1}));}
-export async function createReview(req,res){res.status(201).json(await Review.create({...req.body,student:req.user._id}));}
-export async function certificates(req,res){res.json(await Certificate.find({student:req.user._id}).populate('course','title'));}
-export async function issueCertificate(req,res){const enrollment=await Enrollment.findOne({student:req.user._id,course:req.params.courseId,progress:100}).populate('course');if(!enrollment)return res.status(400).json({message:'Complete the course to unlock your certificate'});const code='EDU-'+Date.now().toString(36).toUpperCase();const cert=await Certificate.create({student:req.user._id,course:enrollment.course._id,certificateCode:code});res.status(201).json(cert);}
+
+import mongoose from 'mongoose';
+import {
+  Course,
+  Enrollment,
+  User
+} from '../models/index.js';
+
+// ================= LIST COURSES =================
+
+export async function listCourses(req, res) {
+  const courses = await Course.find({ published: true })
+    .populate('instructor', 'name email avatar')
+    .sort({ createdAt: -1 });
+
+  res.json({
+    success: true,
+    count: courses.length,
+    courses
+  });
+}
+
+// ================= ADMIN / INSTRUCTOR COURSES =================
+
+export async function adminCourses(req, res) {
+  const filter = req.user.role === 'admin'
+    ? {}
+    : { instructor: req.user._id };
+
+  const courses = await Course.find(filter)
+    .populate('instructor', 'name email')
+    .sort({ createdAt: -1 });
+
+  res.json({ success: true, courses });
+}
+
+// ================= CREATE COURSE =================
+
+export async function createCourse(req, res) {
+  const { title, description, category, thumbnail, lessons, published } = req.body;
+
+  if (!title?.trim() || !description?.trim()) {
+    return res.status(400).json({
+      message: 'Course title and description are required'
+    });
+  }
+
+  const course = await Course.create({
+    title: title.trim(),
+    description: description.trim(),
+    category,
+    thumbnail,
+    lessons: Array.isArray(lessons) ? lessons : [],
+    published: published ?? true,
+    instructor: req.user._id
+  });
+
+  res.status(201).json({
+    success: true,
+    message: 'Course created successfully',
+    course
+  });
+}
+
+// ================= UPDATE COURSE =================
+
+export async function updateCourse(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid course ID' });
+  }
+
+  const course = await Course.findById(req.params.id);
+
+  if (!course) {
+    return res.status(404).json({ message: 'Course not found' });
+  }
+
+  if (
+    req.user.role !== 'admin' &&
+    course.instructor.toString() !== req.user._id.toString()
+  ) {
+    return res.status(403).json({
+      message: 'You cannot update this course'
+    });
+  }
+
+  const allowedFields = [
+    'title',
+    'description',
+    'category',
+    'thumbnail',
+    'lessons',
+    'published'
+  ];
+
+  for (const field of allowedFields) {
+    if (req.body[field] !== undefined) {
+      course[field] = req.body[field];
+    }
+  }
+
+  await course.save();
+
+  res.json({
+    success: true,
+    message: 'Course updated successfully',
+    course
+  });
+}
+
+// ================= DELETE COURSE =================
+
+export async function deleteCourse(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid course ID' });
+  }
+
+  const course = await Course.findById(req.params.id);
+
+  if (!course) {
+    return res.status(404).json({ message: 'Course not found' });
+  }
+
+  if (
+    req.user.role !== 'admin' &&
+    course.instructor.toString() !== req.user._id.toString()
+  ) {
+    return res.status(403).json({
+      message: 'You cannot delete this course'
+    });
+  }
+
+  await Promise.all([
+    Enrollment.deleteMany({ course: course._id }),
+    course.deleteOne()
+  ]);
+
+  res.json({
+    success: true,
+    message: 'Course deleted successfully'
+  });
+}
+
+// ================= ENROLL IN COURSE =================
+
+export async function enroll(req, res) {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: 'Invalid course ID' });
+  }
+
+  const course = await Course.findOne({
+    _id: req.params.id,
+    published: true
+  });
+
+  if (!course) {
+    return res.status(404).json({ message: 'Course not found' });
+  }
+
+  const existing = await Enrollment.findOne({
+    student: req.user._id,
+    course: course._id
+  });
+
+  if (existing) {
+    return res.status(409).json({
+      message: 'You are already enrolled in this course'
+    });
+  }
+
+  const enrollment = await Enrollment.create({
+    student: req.user._id,
+    course: course._id
+  });
+
+  res.status(201).json({
+    success: true,
+    message: 'Course enrollment successful',
+    enrollment
+  });
+}
+
+// ================= MY ENROLLED COURSES =================
+
+export async function myCourses(req, res) {
+  const enrollments = await Enrollment.find({
+    student: req.user._id
+  })
+    .populate('course')
+    .sort({ enrolledAt: -1 });
+
+  res.json({
+    success: true,
+    enrollments
+  });
+}
+
+// ================= MARK LESSON COMPLETE =================
+
+export async function markLesson(req, res) {
+  const { courseId } = req.params;
+  const lessonIndex = Number(req.body.lessonIndex);
+
+  if (!mongoose.isValidObjectId(courseId)) {
+    return res.status(400).json({ message: 'Invalid course ID' });
+  }
+
+  if (!Number.isInteger(lessonIndex) || lessonIndex < 0) {
+    return res.status(400).json({
+      message: 'A valid lessonIndex is required'
+    });
+  }
+
+  const course = await Course.findById(courseId);
+
+  if (!course) {
+    return res.status(404).json({ message: 'Course not found' });
+  }
+
+  if (lessonIndex >= course.lessons.length) {
+    return res.status(400).json({
+      message: 'Lesson does not exist'
+    });
+  }
+
+  const enrollment = await Enrollment.findOne({
+    student: req.user._id,
+    course: courseId
+  });
+
+  if (!enrollment) {
+    return res.status(403).json({
+      message: 'Enroll in this course first'
+    });
+  }
+
+  const alreadyCompleted = enrollment.completedLessons
+    .some(index => index === lessonIndex);
+
+  if (alreadyCompleted) {
+    return res.json({
+      success: true,
+      message: 'Lesson already completed',
+      progress: enrollment.progress
+    });
+  }
+
+  const previousProgress = enrollment.progress;
+
+  enrollment.completedLessons.push(lessonIndex);
+
+  const totalLessons = course.lessons.length;
+
+  enrollment.progress = totalLessons
+    ? Math.round(
+        (enrollment.completedLessons.length / totalLessons) * 100
+      )
+    : 0;
+
+  await enrollment.save();
+
+  await User.findByIdAndUpdate(req.user._id, {
+    $inc: { xp: 10 }
+  });
+
+  if (previousProgress < 100 && enrollment.progress === 100) {
+    await User.findByIdAndUpdate(req.user._id, {
+      $inc: { completedCourses: 1 }
+    });
+  }
+
+  res.json({
+    success: true,
+    message: 'Lesson marked as completed',
+    progress: enrollment.progress,
+    xpEarned: 10
+  });
+}
