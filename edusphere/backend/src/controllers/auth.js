@@ -1,0 +1,5 @@
+import bcrypt from 'bcryptjs';import jwt from 'jsonwebtoken';import {User} from '../models/index.js';
+const tokenFor=id=>jwt.sign({id},process.env.JWT_SECRET,{expiresIn:'7d'});
+export async function signup(req,res){const {name,email,password}=req.body;if(!name||!email||!password||password.length<6)return res.status(400).json({message:'Name, email and password (6+ characters) required'});if(await User.findOne({email}))return res.status(409).json({message:'Email already registered'});const user=await User.create({name,email,password:await bcrypt.hash(password,10)});res.status(201).json({token:tokenFor(user._id),user:{id:user._id,name:user.name,email:user.email,role:user.role,xp:user.xp}});}
+export async function login(req,res){const {email,password}=req.body;const user=await User.findOne({email});if(!user||!await bcrypt.compare(password,user.password))return res.status(401).json({message:'Incorrect email or password'});user.lastActive=new Date();await user.save();res.json({token:tokenFor(user._id),user:{id:user._id,name:user.name,email:user.email,role:user.role,xp:user.xp}});}
+export async function me(req,res){res.json({user:req.user});}
