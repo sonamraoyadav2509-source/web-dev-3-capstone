@@ -2,6 +2,12 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
+import {
+  Profile,
+  SettingsPage,
+  PrivacySecurity,
+  HelpSupport
+} from './pages/Pages';
 
 import {
   BrowserRouter,

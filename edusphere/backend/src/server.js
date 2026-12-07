@@ -14,14 +14,12 @@ import './config/passport.js';
 
 const app = express();
 
-// ================= ENVIRONMENT VALIDATION =================
-
+// Environment validation
 if (!process.env.JWT_SECRET) {
   throw new Error('JWT_SECRET is missing in backend/.env');
 }
 
-// ================= CORS CONFIGURATION =================
-
+// CORS configuration
 const allowedOrigins = (
   process.env.CLIENT_URL || 'http://localhost:5173'
 )
@@ -32,7 +30,6 @@ const allowedOrigins = (
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow requests without an Origin header (Postman, etc.)
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
@@ -43,25 +40,20 @@ app.use(
   })
 );
 
-// ================= BODY PARSERS =================
-
+// Body parsers
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// ================= PASSPORT =================
-
+// Passport
 app.use(passport.initialize());
 
-// ================= STATIC FILE ACCESS =================
-
-// Uploaded PDFs and images
+// Static uploads
 app.use(
   '/uploads',
   express.static(path.resolve('uploads'))
 );
 
-// ================= HEALTH CHECK =================
-
+// Health check
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     success: true,
@@ -71,12 +63,10 @@ app.get('/api/health', (req, res) => {
   });
 });
 
-// ================= API ROUTES =================
-
+// API routes
 app.use('/api', api);
 
-// ================= 404 HANDLER =================
-
+// 404 handler
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -85,12 +75,10 @@ app.use((req, res) => {
   });
 });
 
-// ================= GLOBAL ERROR HANDLER =================
-
+// Global error handler
 app.use((err, req, res, next) => {
   console.error('Server Error:', err);
 
-  // CORS error
   if (err.message === 'Origin not allowed by CORS') {
     return res.status(403).json({
       success: false,
@@ -98,7 +86,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // Multer upload error
   if (err.name === 'MulterError') {
     return res.status(400).json({
       success: false,
@@ -106,7 +93,6 @@ app.use((err, req, res, next) => {
     });
   }
 
-  // File validation error
   if (err.message === 'Invalid file type') {
     return res.status(400).json({
       success: false,
@@ -120,8 +106,7 @@ app.use((err, req, res, next) => {
   });
 });
 
-// ================= START SERVER =================
-
+// Start server
 const PORT = process.env.PORT || 5000;
 
 async function startServer() {
@@ -136,7 +121,6 @@ async function startServer() {
       console.log('MongoDB: Connected');
       console.log('--------------------------------');
     });
-
   } catch (error) {
     console.error('Backend startup failed:', error.message);
     process.exit(1);

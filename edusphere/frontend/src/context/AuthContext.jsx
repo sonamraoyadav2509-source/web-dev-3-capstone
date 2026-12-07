@@ -1,5 +1,5 @@
 
-import {
+import React, {
   createContext,
   useContext,
   useState,
@@ -56,7 +56,6 @@ export function AuthProvider({ children }) {
       throw new Error('Google authentication token missing');
     }
 
-    // Save token before requesting user details
     localStorage.setItem('edu_token', token);
 
     try {
